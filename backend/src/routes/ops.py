@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from src.cache import client
 from src.database import pool
 from src.domain import contract, decision
+from src.domain.withdrawal import THRESHOLD
 from src.enums import Role
 from src.models import audit
 from src.principal import require
@@ -30,6 +31,14 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE,
+        "withdrawal": {
+            "resource": "/api/withdrawals",
+            "lineage_resource": "/api/parent-stones/{parent_stone}/slices",
+            "rule": "withdraw observations by parent_stone; renumbered slices (former_ids/aliases) are included; "
+                    "runs trained on withdrawn slices are halted; holdout-only runs recompute MAE on remaining "
+                    "samples and continue only with remaining samples and recomputed holdout_mae <= threshold.",
+            "threshold": THRESHOLD,
+        },
     }
 
 

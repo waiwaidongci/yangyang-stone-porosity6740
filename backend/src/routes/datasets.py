@@ -56,3 +56,14 @@ async def ingest_csv(
 @router.get("/{dataset_id}", response_model=DatasetDetail)
 def inspect(dataset_id: UUID, _user=Depends(current_user)):
     return datasets.detail(dataset_id)
+
+
+@router.get("/{dataset_id}/observations")
+def list_observations(
+    dataset_id: UUID,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    _user=Depends(current_user),
+):
+    """Page through batch observations with withdrawn slice readings removed."""
+    return datasets.observations_page(dataset_id, limit, offset)

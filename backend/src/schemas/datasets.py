@@ -23,3 +23,5 @@ class DatasetItem(BaseModel):
 
 class DatasetDetail(DatasetItem):
     preview: list[dict[str, Any]]
+    visible_row_count: int | None = None
+    withdrawn_row_count: int | None = None

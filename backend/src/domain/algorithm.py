@@ -14,6 +14,21 @@ from src.domain.numeric import matrix, number
 FIELDS = ("dry_density", "echo_speed", "capillary_rate", "fissure_mm")
 REPEAT_DISAGREEMENT = 2.7
 PRIORITY_POROSITY = 28.0
+SPLIT_SEED = 51
+HOLDOUT_FRACTION = 0.25
+
+
+def split_partition(row_count):
+    """Return ``(train_indices, holdout_indices)`` using the run's fixed split.
+
+    The split is deterministic and independent of tuning parameters, so the
+    withdrawal workflow can recover exactly which observations trained a model
+    and which only entered the holdout after the fact.
+    """
+    train, test = train_test_split(
+        np.arange(row_count), test_size=HOLDOUT_FRACTION, random_state=SPLIT_SEED,
+    )
+    return [int(i) for i in train], [int(i) for i in test]
 
 
 def evaluate(rows, params):
@@ -21,7 +36,7 @@ def evaluate(rows, params):
     pore_space = matrix(rows, ["porosity_pct"]).ravel()
     if np.ptp(pore_space) < 1:
         raise ValueError("Reference porosity must span at least one percentage point.")
-    train, test = train_test_split(np.arange(len(rows)), test_size=0.25, random_state=51)
+    train, test = split_partition(len(rows))
     linear = make_pipeline(StandardScaler(), Ridge(alpha=1.4))
     local = make_pipeline(StandardScaler(), KNeighborsRegressor(n_neighbors=5, weights="distance"))
     model = StackingRegressor(

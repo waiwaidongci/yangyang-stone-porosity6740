@@ -45,6 +45,27 @@ curl --fail http://127.0.0.1:18262/api/auth/login \
 
 批准后可从 `GET /api/runs/{id}/release/work-plan` 获取分流后的交班计划。下游可按 `mode=all|routine|review` 筛选，并以 `limit` 和 `offset` 分页。每次分页都返回发布批次 SHA-256。
 
+## 母石撤回观测
+
+取样站按**母石**撤回切片观测；换过号的切片通过身份组（现号 `id/current_id` 与旧号 `former_ids/previous_ids/old_ids/aliases`，或 `renames: [{old_id, new_id}]`）一并命中，也可先用血缘接口登记换号关系。撤回在一个事务内确认并幂等收敛所有受影响运行。
+
+- `POST /api/withdrawals`（analyst/reviewer，支持 `Idempotency-Key`；同内容重试返回同一撤回单且 `replayed=true`，不重复改判、不重复写审计）。兼容路径：`/api/stone-withdrawals`、`/api/observation-withdrawals`、`/api/parent-stone-withdrawals`、`/api/mother-stone-withdrawals`、`/api/stone-coupon-probes/withdrawals`、`POST /api/stone-coupon-probes/withdraw` 与 `POST /api/stone-coupon-probes/{dataset_id}/withdraw`。
+  ```json
+  {"parent_stone": "A23", "reason": "母石复验不合格",
+   "slices": [{"id": "stone-poro-065", "former_ids": ["A23-065"]}]}
+  ```
+  也接受简写 `{"parent_stone": "A23", "slice_ids": ["stone-poro-065", "A23-009"]}` 与 `{"parent_stone": "A23", "aliases": {"A23-009": "stone-poro-009"}}`。
+- `GET /api/withdrawals`（`parent_stone/limit/offset`，返回数组）、`GET /api/withdrawals/{id}`（含命中明细与各运行处置 `impacts`）、`POST /api/withdrawals/{id}/confirm|retry`。
+- `POST /api/parent-stones/{parent_stone}/slices` 登记切片现号/旧号血缘；`GET /api/parent-stones` 列出现有母石。
+- `GET /api/runs/{id}/withdrawal` 回读某运行的撤回处置；`GET /api/stone-coupon-probes/{dataset_id}/withdrawals` 与 `GET /api/stone-coupon-probes/{dataset_id}/observations` 查看批次撤回记录与过滤后的观测分页。
+
+处置规则（门槛沿用 `handoff_rule.threshold = 3.5`）：
+
+1. 被撤切片进入过**训练集**（按运行固定的 25% 留出划分精确复原）：堆叠模型污染，`release_status=halted`（`withdrawn_slice_used_in_training`），`/release`、`release.csv`、`work-plan` 返回 `409 release_halted_by_withdrawal`，新的 approve 也被拒绝。
+2. 被撤切片**只进过留出**：用其余留出记录重算 `holdout_mae`；剩余样本数为 0 或重算值 `> 3.5` 时停发（`no_remaining_holdout_samples` / `holdout_recomputed_gate_not_met`）；有余样且 `<= 3.5` 才 `continued` 续发，发布清单只含余样读数并附带 `withdrawal` 重算块。
+3. 已签审核与原始 `report.metrics.holdout_mae`、`handoff` 结论永不改写：`GET /api/runs/{id}/review` 与 `GET /api/runs/{id}` 仍可回读原误差和放行结论；但所有观测级出口（运行详情产物、triage、release、release.csv、work-plan、批次 preview/observations）都不再返回被撤切片读数。
+4. 撤回与计算并发时，撤回确认持有母石咨询锁并锁定受影响运行；运行完成提交前在同一事务内按最新撤回覆盖层收敛处置。先确认的撤回不会被迟到结果绕过——晚到的结果同样按上述规则分类、过滤与闸门。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。

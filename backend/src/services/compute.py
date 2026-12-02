@@ -43,5 +43,18 @@ def process_one():
     with pool.connection() as conn:
         saved = runs.finish(conn, job["id"], job["claim_token"], report, failure)
         if saved:
+            if report is not None:
+                # Converge the withdrawal disposition at commit time. A withdrawal
+                # confirmed while this run was computing is visible here; the saved
+                # result must be classified/filtered against it so a late result
+                # cannot bring withdrawn slices back into publication.
+                try:
+                    # Nested transaction becomes a SAVEPOINT so an adjudication
+                    # failure cannot poison the run-finish transaction.
+                    with conn.transaction():
+                        from src.services import withdrawals as withdrawal_service
+                        withdrawal_service.adjudicate_run_conn(conn, job["id"])
+                except Exception:
+                    logger.exception("Withdrawal adjudication after run %s failed", job["id"])
             audit.record(conn, job["created_by"], "run.failed" if failure else "run.succeeded", job["id"], {"attempt": job["attempts"]})
     return True
